@@ -65,6 +65,7 @@
 
 ## Étapes
 
+- [ ] Créer le dépôt public vide `alferann/tokenmaxxing` sur GitHub (Alan, le VPS n'a que la clé SSH, qui ne crée pas de dépôt), puis y pousser `main`, `dev` et `feature/claude_resume`.
 - [ ] Installer et activer le plugin sur le PC (Alan, le VPS ne joint pas le PC) : `paseo --version` donne 0.22.4, puis `paseo plugin install github:alferann/tokenmaxxing --ref feature/claude_resume`, et `paseo plugin ls` dit `running`. S'il dit `disabled`, l'interrupteur général des plugins de Paseo est éteint. La fusion dans `dev` vient après.
 
 ## Hors périmètre
