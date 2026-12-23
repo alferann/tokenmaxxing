@@ -3,7 +3,8 @@ import type { PluginHookEvents } from '@getpaseo/plugin/server'
 
 type TurnEnd = PluginHookEvents['agent.turn.after']
 
-const HOUR_MS = 60 * 60_000
+const MINUTE_MS = 60_000
+const HOUR_MS = 60 * MINUTE_MS
 const DAY_MS = 24 * HOUR_MS
 // A clock time that passed less than this ago is a reset that already came, not tomorrow's
 const JUST_PASSED_MS = 2 * HOUR_MS
@@ -12,7 +13,9 @@ const FURTHEST_RESET_MS = 32 * DAY_MS
 
 // Any window of usage, the ones of a model too ("your Opus limit"), but neither a passing rate
 // limit nor a spend cap, which no reset lifts soon
-const LIMIT_TEXT = /\bhit your\b(?![^·\n]*\b(?:rate|requests?|spend)\b)[^·\n]{0,60}\blimit\b/i
+const LIMIT_TEXT = /\bhit your\b(?![^·(\n]*\b(?:rate|requests?|spend)\b)[^·(\n]{0,60}\blimit\b/i
+// Outside text of any length: the real message is far shorter, and a longer read could freeze us
+const MAX_TEXT = 500
 const RESET_TEXT =
   /\bresets (?:([a-z]{3})[a-z]* (\d{1,2})(?:,? at|,)? )?(1[0-2]|0?[1-9])(?::([0-5]\d))? ?([ap])m \(([\w+/-]+)\)/i
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
@@ -21,7 +24,8 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 export function quota_message({ agent, outcome }: TurnEnd): string | null {
   if (agent.provider !== 'claude' || outcome.kind !== 'failed') return null
   // The code alone also covers a passing 429, the text alone looks like the one of Codex
-  const { code, message } = outcome.error
+  const { code } = outcome.error
+  const message = outcome.error.message.slice(0, MAX_TEXT)
   return code === 'rate_limit' && LIMIT_TEXT.test(message) ? message : null
 }
 
@@ -68,7 +72,10 @@ export function reset_from_text(message: string, now: number): number | null {
     )
     .map((wall_time) => zoned_time(wall_time, zone))
     .find((time) => time > now - JUST_PASSED_MS)
-  return reset !== undefined && reset > now && reset < now + FURTHEST_RESET_MS ? reset : null
+  // The text rounds the minute down: until it is over, the reset may still be to come
+  return reset !== undefined && reset > now - MINUTE_MS && reset < now + FURTHEST_RESET_MS
+    ? reset
+    : null
 }
 
 /** The instant a clock of the zone shows this wall time, itself written as if it were UTC. */

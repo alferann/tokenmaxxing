@@ -57,6 +57,15 @@ test('neither a passing rate limit nor a spend cap is a usage limit, even with t
   }
 })
 
+test('the details Claude Code adds after the text do not hide a limit, with or without a reset', () => {
+  const details =
+    '(error type rate_limit, HTTP 429, request id req_test, model sent to the API: claude-test)'
+  for (const text of ['limit · resets 3:38pm (UTC)', 'limit']) {
+    const message = `You've hit your 5-hour ${text} ${details}`
+    assert.equal(quota_message(turn(message, 'rate_limit')), message)
+  }
+})
+
 test('the text gives a time of today, or of tomorrow once midnight is passed', () => {
   assert.equal(read('12:50pm (UTC)'), '2026-10-14T12:50:00.000Z')
   assert.equal(read('3pm (Europe/Paris)'), '2026-10-14T13:00:00.000Z')
@@ -83,9 +92,20 @@ test('the text follows a change of clock between now and the reset', () => {
 
 test('a time that just passed is a reset already come, not the one of tomorrow', () => {
   assert.equal(read('9:30am (UTC)'), null)
-  assert.equal(read('10am (UTC)'), null)
+  assert.equal(read('9:59am (UTC)'), null)
   assert.equal(read('11:50pm (UTC)', Date.parse('2026-10-14T00:30:00Z')), null)
   assert.equal(read('7am (UTC)'), '2026-10-15T07:00:00.000Z')
+})
+
+test('a limit hit in the very minute of its reset waits for the end of that minute', () => {
+  const now = Date.parse('2026-10-14T12:50:20Z')
+  assert.equal(read('12:50pm (UTC)', now), '2026-10-14T12:50:00.000Z')
+})
+
+test('a very long error cannot freeze the plugin', () => {
+  const started = performance.now()
+  assert.equal(quota_message(turn('hit your '.repeat(100_000), 'rate_limit')), null)
+  assert.ok(performance.now() - started < 1000)
 })
 
 test('a text without a readable time gives nothing', () => {
