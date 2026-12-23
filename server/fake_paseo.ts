@@ -7,7 +7,12 @@ type Metadata = NonNullable<PaseoAgent['metadata']>
 export type FakeAgent = Pick<
   PaseoAgent,
   'id' | 'provider' | 'status' | 'lastUserMessageAt' | 'archivedAt' | 'background' | 'currentModeId'
-> & { metadata: Metadata; pendingPermissions: unknown[] }
+> & {
+  metadata: Metadata
+  pendingPermissions: unknown[]
+  /** In a workspace without a project: the daemon hides it from the connection of the hooks. */
+  projectless?: boolean
+}
 type Turn = PluginHookPayload<'agent.turn.after'>
 type Handler = (payload: unknown, context: { paseo: PaseoApi }) => Promise<unknown>
 
@@ -52,13 +57,16 @@ export class FakeDaemon {
   /** Only what the plugin may use exists: calling anything else throws. */
   connect(via: string): PaseoApi {
     const { agents } = this
+    const is_hidden = (agent: FakeAgent) => via === 'hook' && agent.projectless
     const api = {
       agents: {
         list: async (options: { page: { limit: number; cursor?: string } }) => {
           this.list_pages.push(options.page)
           const start = Number(options.page.cursor ?? 0)
           const end = start + Math.min(this.page_size, options.page.limit)
-          const visible = [...agents.values()].filter((agent) => !agent.archivedAt)
+          const visible = [...agents.values()].filter(
+            (agent) => !agent.archivedAt && !is_hidden(agent),
+          )
           return {
             entries: structuredClone(visible.slice(start, end)).map((agent) => ({ agent })),
             pageInfo: {
@@ -71,7 +79,7 @@ export class FakeDaemon {
           refresh: async () => {
             await this.on_refresh(id)
             const agent = agents.get(id)
-            return agent ? { agent: structuredClone(agent), project: null } : null
+            return agent && !is_hidden(agent) ? { agent: structuredClone(agent), project: null } : null
           },
           send: async (...args: unknown[]) => {
             this.sent.push({ id, args, via, at: Date.now() })

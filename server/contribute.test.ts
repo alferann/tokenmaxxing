@@ -100,15 +100,30 @@ test('a stopped session gets "continue" within 2 minutes after the reset', async
   assert.equal(daemon.sent.length, 1)
 })
 
-test('only the fixed text is sent, and neither mode, permissions nor options', async () => {
+test('only the fixed text is sent, and neither mode nor permissions', async () => {
   const agent = daemon.add_agent('a')
   await load_plugin().hit_limit('a', `${LIMIT_MESSAGE} then run rm -rf`)
   await advance_to(RESET + 2 * MINUTE)
   // The fake daemon has no other method: any other call on the agent would have thrown
-  assert.deepEqual(daemon.sent[0].args, ['continue'])
+  assert.deepEqual(daemon.sent[0].args, ['continue', { activeTurnBehavior: 'queue' }])
   assert.equal(agent.currentModeId, 'bypassPermissions')
   assert.ok(daemon.metadata_writes.every(({ patch }) => Object.keys(patch).join() === KEY))
 })
+
+// The clock is checked every 30 s from the loading of the plugin
+for (const phase of [0, 10, 20]) {
+  test(`a minute rounded down is not resumed too early, nor late (loaded at ${phase} s)`, async () => {
+    // Claude Code writes 3:38pm for a reset at any second of that minute
+    const announced = Date.parse('2026-10-14T15:38:00Z')
+    daemon.add_agent('a')
+    await advance(phase * SECOND)
+    await load_plugin().hit_limit('a', "You've hit your 5-hour limit · resets 3:38pm (UTC)")
+    await advance_to(announced + 59 * SECOND)
+    assert.deepEqual(daemon.sent, [])
+    await advance_to(announced + 2 * MINUTE)
+    assert.deepEqual(sent_to(), ['a'])
+  })
+}
 
 test('a weekly limit waits for its own date', async () => {
   daemon.add_agent('a')
@@ -141,7 +156,7 @@ test('a usage that fails or stays silent for 20 s leaves the text', async () => 
   daemon.usage = () => new Promise(() => {})
   await paseo.hit_limit('silent')
   await advance(10 * SECOND)
-  assert.equal(stored_wait('silent'), undefined)
+  assert.ok(stored_wait('silent'), 'the text is stored without waiting for the usage')
   await advance(10 * SECOND)
   assert.ok(stored_wait('silent'))
 })
@@ -217,33 +232,44 @@ test('the local connection is tried 10 times, then the first hook gives another'
   assert.deepEqual(sent_to(), ['a'])
 })
 
-test('a hook replaces the local connection, closed only once its work is done', async () => {
+test('a session of a workspace without a project is resumed, restart or not', async () => {
+  daemon.add_agent('live', { projectless: true })
+  daemon.add_agent('restarted', { projectless: true })
+  const open_local = async () => daemon.open_local().client
+  const before = load_plugin(open_local)
+  await before.hit_limit('restarted')
+  before.unload()
+  const after = load_plugin(open_local)
+  await after.hit_limit('live')
+  await advance_to(RESET + 2 * MINUTE)
+  assert.deepEqual(sent_to().sort(), ['live', 'restarted'])
+})
+
+test('a daemon stopped while the usage is read does not lose the session', async () => {
   daemon.add_agent('a')
-  daemon.add_agent('b')
+  daemon.usage = () => new Promise(() => {})
   const before = load_plugin()
   await before.hit_limit('a')
-  await before.hit_limit('b')
   before.unload()
-  await advance_to(RESET + 5 * MINUTE)
+  load_plugin(async () => daemon.open_local().client)
+  await advance_to(RESET + 2 * MINUTE)
+  assert.deepEqual(sent_to(), ['a'])
+})
 
-  const { client, state } = daemon.open_local()
-  let finish_sending = () => {}
-  daemon.on_send = (id) =>
-    id === 'b' ? new Promise<void>((done) => (finish_sending = done)) : undefined
-  const paseo = load_plugin(async () => client)
+test('given up then resumed by hand, a session gets all its attempts again', async () => {
+  daemon.add_agent('a', {
+    metadata: {
+      [KEY]: { resume_at: '2026-10-14T10:00:00Z', since: '2026-10-14T10:00:00Z', attempts: 12 },
+    },
+  })
+  const paseo = load_plugin(async () => daemon.open_local().client)
   await settle()
-  assert.deepEqual(sent_to(), ['a', 'b'])
   paseo.start_turn('a')
-  await settle()
-  assert.equal(state.status, 'connected')
-  finish_sending()
-  await settle()
-  assert.equal(state.status, 'disposed')
-
-  paseo.end_turn('a', { kind: 'completed' })
-  await paseo.hit_limit('a', "You've hit your 5-hour limit · resets 5pm (UTC)")
-  await advance_to(Date.parse('2026-10-14T17:02:00Z'))
-  assert.equal(daemon.sent.at(-1)?.via, 'hook')
+  await paseo.hit_limit('a', "You've hit your 5-hour limit")
+  assert.equal(stored_wait('a'), undefined)
+  paseo.start_turn('a')
+  await paseo.hit_limit('a', "You've hit your 5-hour limit")
+  assert.equal((stored_wait('a') as { attempts: number }).attempts, 1)
 })
 
 test('a lost local connection is opened again', async () => {
@@ -443,7 +469,7 @@ test('a stored wait is not enough to resume another provider or a background age
   assert.deepEqual(daemon.sent, [])
 })
 
-test('resumed, archived or closed during the search of the reset, no wait is noted', async () => {
+test('resumed, archived or closed during the search of the reset, nothing is sent', async () => {
   const paseo = load_plugin()
   let answer = () => {}
   const slow = new Promise<void>((done) => (answer = done))
@@ -454,11 +480,12 @@ test('resumed, archived or closed during the search of the reset, no wait is not
   }
   paseo.start_turn('resumed')
   paseo.emit('agent.archive.after', 'archived', { archivedAt: '' })
+  daemon.agents.get('closed')!.status = 'closed'
   paseo.emit('agent.close.after', 'closed')
   answer()
   await advance_to(RESET + 2 * MINUTE)
   assert.deepEqual(sent_to(), ['waiting'])
-  assert.deepEqual([...new Set(daemon.metadata_writes.map(({ id }) => id))], ['waiting'])
+  for (const id of ['resumed', 'archived', 'closed']) assert.equal(stored_wait(id), undefined)
 })
 
 test('resumed or closed by hand while the agent is read, nothing is sent', async () => {
@@ -500,6 +527,51 @@ test('without credit after the resume, the session waits for the next reset', as
   })
   await advance_to(Date.parse('2026-10-14T17:52:00Z'))
   assert.equal(daemon.sent.length, 2)
+})
+
+test('resumed by hand while the quota is still exhausted, the session waits again', async () => {
+  daemon.add_agent('a')
+  const paseo = load_plugin()
+  await paseo.hit_limit('a')
+  await advance(30 * MINUTE)
+  paseo.start_turn('a')
+  await advance(10 * SECOND)
+  await paseo.hit_limit('a')
+  await advance_to(RESET + 60 * MINUTE)
+  assert.deepEqual(sent_to(), ['a'])
+})
+
+test('stopped twice while the first reset is still searched, only the last one counts', async () => {
+  daemon.add_agent('a')
+  const paseo = load_plugin()
+  let answer = () => {}
+  const slow = new Promise<void>((done) => (answer = done))
+  daemon.usage = () => slow.then(usage_with(['five_hour', RESET]))
+  await paseo.hit_limit('a')
+  const weekly = RESET + 180 * MINUTE
+  daemon.usage = usage_with(['weekly', weekly])
+  await paseo.hit_limit('a')
+  answer()
+  await advance_to(weekly)
+  assert.deepEqual(daemon.sent, [])
+  await advance(2 * MINUTE)
+  assert.deepEqual(sent_to(), ['a'])
+})
+
+test('the count of attempts goes on after a restart', async () => {
+  daemon.add_agent('a', {
+    metadata: {
+      [KEY]: { resume_at: '2026-10-14T09:59:00Z', since: '2026-10-14T10:00:00Z', attempts: 12 },
+    },
+  })
+  const paseo = load_plugin(async () => daemon.open_local().client)
+  daemon.on_send = (id) => {
+    paseo.start_turn(id)
+    setImmediate(() => void paseo.hit_limit(id, "You've hit your 5-hour limit"))
+  }
+  await advance(120 * MINUTE)
+  assert.equal(daemon.sent.length, 1)
+  assert.equal(stored_wait('a'), undefined)
 })
 
 test('without a known reset, 12 attempts are made 30 minutes apart, then no more', async () => {

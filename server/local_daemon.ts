@@ -16,6 +16,8 @@ const pid_file_schema = z.object({ listen: z.string().regex(HOST_AND_PORT) })
 export async function open_local_daemon(): Promise<PaseoClient> {
   const client = createPaseoClient({
     url: await daemon_url(),
+    // Without it, the daemon hides the agents of the workspaces that have no project
+    capabilities: { projectless_workspaces: true },
     // connect() never fails while reconnection is on; the clock check opens a new connection
     reconnect: { enabled: false },
   })

@@ -47,15 +47,14 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
   const waits = new Map<string, Wait>()
   // Attempts outlive the wait, which our own "continue" removes before the turn can fail again
   const attempts = new Map<string, number>()
-  const searches = new Map<string, symbol>()
   const writes = new Map<string, Promise<void>>()
-  const pending = new Set<Promise<unknown>>()
   // Agents a hook spoke of before the stored waits were read: what is stored there is outdated
   const seen = new Set<string>()
   const warned = new Set<string>()
 
-  let paseo: PaseoApi | null = null
+  // Ours sees every agent; the one of the hooks misses the workspaces without a project
   let local: PaseoClient | null = null
+  let from_hooks: PaseoApi | null = null
   let connections = 0
   let connecting = false
   let loading = false
@@ -64,8 +63,8 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
   let timer: NodeJS.Timeout | undefined
 
   function start(): void {
-    timer = setInterval(() => void track(check_all()), CHECK_MS)
-    void track(check_all())
+    timer = setInterval(() => void check_all(), CHECK_MS)
+    void check_all()
   }
 
   function stop(): void {
@@ -74,38 +73,35 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
     void local?.close().catch(() => {})
   }
 
-  /** Takes the connection a hook gives, instead of the one opened after a restart. */
+  /** Keeps the connection a hook gives, for a daemon that refuses ours. */
   function use(hook_paseo: PaseoApi): void {
-    if (paseo === hook_paseo) return
-    paseo = hook_paseo
-    const replaced = local
-    local = null
-    // A session it is resuming right now must not lose its connection
-    if (replaced) {
-      void Promise.allSettled([...pending])
-        .then(() => replaced.close())
-        .catch(() => {})
-    }
+    from_hooks = hook_paseo
   }
 
-  /** A turn was stopped by the quota: looks for the reset, then writes the wait down. */
+  function current(): PaseoApi | null {
+    return local?.getConnectionState().status === 'connected' ? local : from_hooks
+  }
+
+  /** A turn was stopped by the quota: writes the wait down, then asks the usage for the reset. */
   async function add(agent: HookAgent, message: string): Promise<void> {
+    const { id } = agent
     const since = Date.now()
-    const search = Symbol()
-    if (!loaded) seen.add(agent.id)
-    waits.delete(agent.id)
-    searches.set(agent.id, search)
-    const reset = (await usage_reset(since)) ?? reset_from_text(message, since)
-    // Resumed, archived or closed in the meantime
-    if (stopped || searches.get(agent.id) !== search) return
-    searches.delete(agent.id)
-    await plan(agent.id, reset, since)
+    if (!loaded) seen.add(id)
+    const failures = attempts.get(id) ?? 0
+    // The daemon may stop while the usage is read: what the text says is stored at once
+    const wait = create_wait(reset_from_text(message, since), since, failures)
+    waits.set(id, wait)
+    void write(id, wait)
+    const reset = await usage_reset(since)
+    // Resumed, archived or stopped again in the meantime
+    if (stopped || waits.get(id) !== wait) return
+    if (reset !== null) Object.assign(wait, schedule(reset, failures))
+    await keep(id, wait)
   }
 
   /** The agent works again or is archived: nothing to resume any more. */
   async function remove(agent: HookAgent): Promise<void> {
     if (!loaded) seen.add(agent.id)
-    searches.delete(agent.id)
     if (waits.delete(agent.id) || WAIT_KEY in agent.metadata) await write(agent.id, null)
   }
 
@@ -117,7 +113,6 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
 
   /** The daemon closes its agents when it stops, so the wait is only dropped later, if we live. */
   function closed(agent: HookAgent): void {
-    searches.delete(agent.id)
     // The close can be the first hook after startup, before even the first page of agents.
     if (!loaded && !seen.has(agent.id)) {
       restore(agent)
@@ -127,22 +122,18 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
     if (wait && Date.now() < wait.since + IDLE_CLOSE_MS) wait.closed_at = Date.now()
   }
 
-  async function plan(id: string, reset: number | null, since: number): Promise<void> {
-    const now = Date.now()
-    // Everything that could loop quickly shares the same count
-    const is_near = reset === null || reset < now + RETRY_MS
-    const count = is_near ? (attempts.get(id) ?? 0) + 1 : 0
-    if (count > MAX_ATTEMPTS) {
+  /** Puts the wait in the table and stores it, unless the agent failed too many times. */
+  async function keep(id: string, wait: Wait): Promise<void> {
+    if (wait.attempts > MAX_ATTEMPTS) {
       console.warn(`Agent ${id}: still no credit after ${MAX_ATTEMPTS} attempts, giving up`)
       waits.delete(id)
+      attempts.delete(id)
       await write(id, null)
       return
     }
-    attempts.set(id, count)
-    const resume_at = reset === null ? now + RETRY_MS : reset + MARGIN_MS
-    const wait = { resume_at, since, attempts: count, closed_at: null, busy: false }
+    attempts.set(id, wait.attempts)
     waits.set(id, wait)
-    console.log(`Agent ${id}: waiting, "continue" at ${new Date(resume_at).toISOString()}`)
+    console.log(`Agent ${id}: waiting, "continue" at ${new Date(wait.resume_at).toISOString()}`)
     await write(id, wait)
   }
 
@@ -150,7 +141,7 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
     let timeout: NodeJS.Timeout | undefined
     try {
       const usage = await Promise.race([
-        paseo!.providers.listUsage(),
+        current()!.providers.listUsage(),
         new Promise<null>((resolve) => {
           timeout = setTimeout(() => resolve(null), USAGE_TIMEOUT_MS)
         }),
@@ -165,7 +156,9 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
 
   async function check_all(): Promise<void> {
     await connect()
-    if (!loaded) await load()
+    // The list of the hooks' connection may be short: only once ours is given up
+    if (!loaded && (local || connections >= MAX_CONNECTIONS)) await load()
+    const paseo = current()
     if (!paseo || stopped) return
     const now = Date.now()
     const ready = [...waits].filter(
@@ -173,24 +166,24 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
         !wait.busy &&
         (wait.closed_at === null ? wait.resume_at <= now : wait.closed_at + CLOSE_CHECK_MS <= now),
     )
-    await Promise.all(ready.map(([id, wait]) => check(paseo!, id, wait)))
+    await Promise.all(ready.map(([id, wait]) => check(paseo, id, wait)))
   }
 
-  /** No hook runs by itself when the daemon starts, so nothing else gives a connection then. */
+  /** Opens our own connection: no hook runs by itself when the daemon starts, to give one. */
   async function connect(): Promise<void> {
     if (local && local.getConnectionState().status !== 'connected') {
       void local.close().catch(() => {})
-      paseo = local = null
+      local = null
     }
-    if (paseo || connecting || connections >= MAX_CONNECTIONS) return
+    if (local || connecting || connections >= MAX_CONNECTIONS) return
     connecting = true
     connections += 1
     try {
       const client = await open_local()
-      if (paseo || stopped) {
-        await client.close() // a hook was faster
+      if (stopped) {
+        await client.close()
       } else {
-        paseo = local = client
+        local = client
         connections = 0
       }
     } catch (error) {
@@ -198,7 +191,8 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
         const reason = error instanceof Error ? error.message : 'unknown error'
         console.warn(
           `Cannot connect to the local daemon (${reason}): ` +
-            'sessions stopped before the restart wait for the next activity of an agent',
+            'sessions stopped before a restart wait for the next activity of an agent, ' +
+            'and those of a workspace without a project are not resumed',
         )
       }
     } finally {
@@ -207,6 +201,7 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
   }
 
   async function load(): Promise<void> {
+    const paseo = current()
     if (!paseo || loading) return
     loading = true
     try {
@@ -282,8 +277,9 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
     wait: Wait,
   ): Promise<void> {
     try {
-      // Fixed text, no option: the session keeps its mode and its permissions
-      await handle.send('continue')
+      // Fixed text, and nothing that changes the session: it keeps its mode and its permissions.
+      // Queued, because someone may have written since it was read: the default would cut their turn
+      await handle.send('continue', { activeTurnBehavior: 'queue' })
       console.log(`Agent ${id}: resumed`)
       if (waits.get(id) === wait) {
         waits.delete(id)
@@ -293,7 +289,7 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
       if (stopped || waits.get(id) !== wait) return
       console.warn(`Agent ${id}: Paseo refused the message`)
       // The refused message may already count as the last one of the user
-      await plan(id, null, Date.now())
+      await keep(id, create_wait(null, Date.now(), wait.attempts))
     }
   }
 
@@ -302,22 +298,16 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
     const stored = wait && {
       resume_at: new Date(wait.resume_at).toISOString(),
       since: new Date(wait.since).toISOString(),
-      attempts: wait.attempts,
+      attempts: Math.min(wait.attempts, MAX_ATTEMPTS),
     }
     const done = (writes.get(id) ?? Promise.resolve())
-      .then(() => paseo?.agents.ref(id).setMetadata({ [WAIT_KEY]: stored }))
+      .then(() => current()?.agents.ref(id).setMetadata({ [WAIT_KEY]: stored }))
       .catch(() => console.warn(`Agent ${id}: its wait could not be stored`))
       .then(() => {
         if (writes.get(id) === done) writes.delete(id)
       })
     writes.set(id, done)
-    return track(done)
-  }
-
-  function track<T>(work: Promise<T>): Promise<T> {
-    pending.add(work)
-    void work.finally(() => pending.delete(work))
-    return work
+    return done
   }
 
   function warn_once(text: string): void {
@@ -327,6 +317,19 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
   }
 
   return { start, stop, use, add, remove, reset_attempts, closed }
+}
+
+/** When to send "continue"; everything that could loop quickly shares the same count. */
+function schedule(reset: number | null, failures: number): Pick<Wait, 'resume_at' | 'attempts'> {
+  const retry_at = Date.now() + RETRY_MS
+  return {
+    resume_at: reset === null ? retry_at : reset + MARGIN_MS,
+    attempts: reset === null || reset < retry_at ? failures + 1 : 0,
+  }
+}
+
+function create_wait(reset: number | null, since: number, failures: number): Wait {
+  return { ...schedule(reset, failures), since, closed_at: null, busy: false }
 }
 
 /** Why the agent must not get "continue": sending would interrupt it or bring it back. */
