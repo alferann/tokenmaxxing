@@ -59,7 +59,7 @@
 - Marquer un agent « ne pas relancer » : `opt_out`.
 - La notification des relances : `resume_notification`.
 - L'installation sur le VPS, le README et la licence du dépôt : `vps_install`.
-- L'installation sur le PC : `paseo plugin install github:alferann/tokenmaxxing --ref dev`, quand Alan le voudra.
+- L'installation sur le PC : `paseo plugin install github:alferann/tokenmaxxing`, quand Alan le voudra.
 - Un écran dans Paseo (liste des sessions en attente, « relancer maintenant ») : proposé au cadrage, non retenu pour la V1.
 - Un plafond de relances par jour : proposé au cadrage, non retenu.
 - La reprise dès qu'on achète de l'extra usage avant le reset : proposée au cadrage, non retenue.
