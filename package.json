@@ -11,8 +11,10 @@
     "typecheck": "tsc --noEmit",
     "test": "tsc --noEmit && node --test 'server/*.test.ts'"
   },
+  "dependencies": {
+    "@getpaseo/client": "0.22.4"
+  },
   "devDependencies": {
-    "@getpaseo/client": "0.22.4",
     "@getpaseo/plugin": "0.22.4",
     "@getpaseo/protocol": "0.22.4",
     "@types/node": "24.19.5",
