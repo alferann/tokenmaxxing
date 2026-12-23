@@ -2,5 +2,6 @@
   "id": "tokenmaxxing",
   "name": "Tokenmaxxing",
   "description": "Resumes the sessions stopped by a quota as soon as credit is back",
-  "requirements": { "paseo": ">=0.22.4" }
+  "requirements": { "paseo": ">=0.22.4" },
+  "build": [["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]]
 }

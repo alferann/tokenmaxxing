@@ -20,7 +20,8 @@ summary = "Savoir ce qui a été relancé, et où le plugin tourne."
 id = "claude_resume"
 title = "Relance des sessions Claude Code"
 area = "relance"
-status = "planned"
+status = "done"
+delivered = 2026-12-23
 goal = "Une session Claude Code coupée par le quota reçoit « continue » toute seule dès le reset."
 
 [[feature]]
@@ -59,5 +60,6 @@ parent = "claude_resume"
 id = "vps_install"
 title = "Installation sur le VPS"
 area = "suivi"
-status = "idea"
-goal = "Le plugin est publié sur GitHub et installé sur le VPS avec paseo plugin install."
+status = "done"
+delivered = 2026-12-23
+goal = "Le plugin tourne sur le VPS, et le dépôt public a son README et sa licence."
