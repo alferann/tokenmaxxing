@@ -23,7 +23,7 @@
 - **Toutes d'un coup au reset**, pas échelonnées : choix d'Alan, le plus rapide, en sachant que plusieurs sessions en parallèle consomment vite la nouvelle fenêtre.
 - **Relancer tel quel** : la session garde son mode et ses permissions, le plugin ne donne aucun droit en plus ; une permission demandée après la relance reste à Alan.
 - **L'attente est rangée dans les métadonnées de l'agent** (`setMetadata`) : elle survit à un redémarrage du daemon sans fichier d'état à nous.
-- **SDK `@getpaseo/plugin` 0.22.4**, choix d'Alan : il faut d'abord mettre Paseo à jour sur le PC (et le VPS avec `vps_install`). L'audit npm signale des failles modérées dans `i18next` et `semver`, dépendances du SDK lui-même : en développement seulement, à l'exécution c'est le daemon qui fournit le sien.
+- **SDK `@getpaseo/plugin` 0.22.4**, choix d'Alan : il faut d'abord mettre Paseo à jour sur le PC (et le VPS avec `vps_install`). L'audit npm signale des failles modérées dans `i18next` (développement seulement) et `semver` 7.8.5, amené par `@getpaseo/client` et donc installé avec le plugin : une lecture de plage de versions qui peut être ralentie par un texte piégé. Accepté : le client ne parle qu'au daemon local, et Paseo fixe cette version.
 - **Repérage par le hook `agent.turn.after`** : un tour en échec (`outcome.kind = "failed"`) dont le message est celui de la limite de Claude. Vu dans les transcripts : `error: "rate_limit"`, `apiError: "usage_limit_reached"`, texte « You've hit your … limit · resets … ».
 - **Heure du reset : la source d'usage de Paseo, le texte du message en secours** (recommandation acceptée au lancement). Dans `paseo.providers.listUsage()`, l'entrée `providerId: "claude"`, ses fenêtres `five_hour` et `weekly` seulement, à 100 % et dont `resetsAt` est à venir : la plus tardive. Les fenêtres propres à un modèle sont ignorées, elles feraient attendre une session qui ne l'utilise pas. Sans fenêtre épuisée, usage coupé, en erreur ou muet après 20 s, ou plusieurs comptes Claude (on ne sait pas lequel sert la session) : le texte.
 - **Marge de 60 s après le reset** (acceptée au lancement), avec un contrôle de l'horloge toutes les 30 s : au pire 90 s de retard. Un contrôle régulier plutôt qu'un minuteur long, qui n'avance pas pendant la veille du PC.
@@ -50,6 +50,9 @@
 - **Limites passagères et plafonds de dépense** (« rate », « requests », « spend ») : pas relancés, aucun reset proche ne les lève. Celles d'un modèle (« your Opus limit ») le sont. Seuls les 500 premiers caractères du message sont lus.
 - **Date du message à plus de 32 jours** : c'est une date déjà passée (le message ne donne pas l'année), donc aucune heure trouvée.
 - **Le journal ne recopie jamais une erreur de Paseo ou de Claude** : l'agent, l'heure et une phrase fixe. Seule exception, la raison d'un échec de la connexion locale.
+- **Dépôt GitHub public, comme azimut** : choix d'Alan, `alferann/tokenmaxxing`. Historique relu avant : ni secret, ni adresse privée, ni nom de machine.
+- **Paseo installe les dépendances par la commande `build` du manifeste** (`npm ci --omit=dev --ignore-scripts`) : il clone le dépôt et rien d'autre, sans elle le plugin ne se charge pas. Vérifié sur un daemon isolé, installation depuis Git puis redémarrage.
+- **Une session fermée à la main plus de 55 min après la coupure est relancée** : accepté par Alan, Paseo ne distingue pas cette fermeture de son propre ménage. Archiver la session l'exclut.
 
 ## Cas limites
 
@@ -60,17 +63,16 @@
 - La session est relancée mais le crédit n'est pas encore là (horloge, marge) : elle retombe en échec, une nouvelle attente est notée, sans boucle.
 - Un agent supprimé entre-temps : son attente disparaît avec lui, rien n'est envoyé.
 
-## À décider
+## Étapes
 
-- Comment le code arrive sur le PC : le dépôt n'a pas de remote. Recommandé : un dépôt GitHub privé, y pousser `dev` et `feature/claude_resume`, puis sur le PC `git clone`, `npm install --omit=dev`, `paseo plugin install <dossier>`. C'est la dernière ligne de « Terminée quand », et la feature n'est fusionnée qu'ensuite.
-- Une session fermée à la main plus de 55 min après la coupure est relancée quand même : Paseo ne distingue pas cette fermeture de son propre ménage. Recommandé : l'accepter, archiver la session suffit à l'exclure.
+- [ ] Installer et activer le plugin sur le PC (Alan, le VPS ne joint pas le PC) : `paseo --version` donne 0.22.4, puis `paseo plugin install github:alferann/tokenmaxxing --ref feature/claude_resume`, et `paseo plugin ls` dit `running`. S'il dit `disabled`, l'interrupteur général des plugins de Paseo est éteint. La fusion dans `dev` vient après.
 
 ## Hors périmètre
 
 - Codex et Antigravity : `codex_resume`, `antigravity_resume`.
 - Marquer un agent « ne pas relancer » : `opt_out`.
 - La notification des relances : `resume_notification`.
-- Le VPS et la publication sur GitHub : `vps_install`.
+- Le VPS : `vps_install`.
 - Un écran dans Paseo (liste des sessions en attente, « relancer maintenant ») : proposé au cadrage, non retenu pour la V1.
 - Un plafond de relances par jour : proposé au cadrage, non retenu.
 - La reprise dès qu'on achète de l'extra usage avant le reset : proposée au cadrage, non retenue.
