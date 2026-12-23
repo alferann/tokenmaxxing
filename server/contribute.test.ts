@@ -334,6 +334,23 @@ test('a session closed by someone is left alone', async () => {
   assert.deepEqual(daemon.sent, [])
 })
 
+test('a close before the first list of agents survives loading the stored waits', async () => {
+  const agent = daemon.add_agent('a')
+  const before = load_plugin()
+  await before.hit_limit('a')
+  before.unload()
+
+  const after = load_plugin()
+  agent.status = 'closed'
+  after.emit('agent.close.after', 'a')
+  await settle()
+  assert.ok(stored_wait('a'), 'the daemon may be stopping')
+  await advance(MINUTE)
+  assert.equal(stored_wait('a'), undefined)
+  await advance_to(RESET + 2 * MINUTE)
+  assert.deepEqual(daemon.sent, [])
+})
+
 test('a session closed then reopened still waits', async () => {
   const agent = daemon.add_agent('a')
   const paseo = load_plugin()

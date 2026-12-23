@@ -14,7 +14,8 @@ const MAX_ATTEMPTS = 12
 const USAGE_TIMEOUT_MS = 20_000
 const MAX_CONNECTIONS = 10
 const CLOSE_CHECK_MS = 30_000
-// Paseo closes by itself the agents left idle for an hour: only an earlier close is someone's
+// Paseo closes by itself the agents left idle for an hour, counted from a little before our own
+// clock: only a close clearly earlier is someone's
 const IDLE_CLOSE_MS = 55 * MINUTE_MS
 
 /** What is stored on the agent, so that the wait survives a restart of the daemon. */
@@ -117,6 +118,11 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
   /** The daemon closes its agents when it stops, so the wait is only dropped later, if we live. */
   function closed(agent: HookAgent): void {
     searches.delete(agent.id)
+    // The close can be the first hook after startup, before even the first page of agents.
+    if (!loaded && !seen.has(agent.id)) {
+      restore(agent)
+      seen.add(agent.id)
+    }
     const wait = waits.get(agent.id)
     if (wait && Date.now() < wait.since + IDLE_CLOSE_MS) wait.closed_at = Date.now()
   }
@@ -212,21 +218,8 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
         cursor = (pageInfo.hasMore && pageInfo.nextCursor) || undefined
       } while (cursor)
       loaded = true
-      for (const { id, metadata = {} } of agents) {
-        if (seen.has(id) || !(WAIT_KEY in metadata)) continue
-        const stored = stored_wait_schema.safeParse(metadata[WAIT_KEY])
-        if (!stored.success) {
-          void write(id, null)
-          continue
-        }
-        attempts.set(id, stored.data.attempts)
-        waits.set(id, {
-          resume_at: Date.parse(stored.data.resume_at),
-          since: Date.parse(stored.data.since),
-          attempts: stored.data.attempts,
-          closed_at: null,
-          busy: false,
-        })
+      for (const agent of agents) {
+        if (!seen.has(agent.id)) restore(agent)
       }
       seen.clear()
     } catch {
@@ -234,6 +227,23 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
     } finally {
       loading = false
     }
+  }
+
+  function restore({ id, metadata = {} }: Pick<PaseoAgent, 'id' | 'metadata'>): void {
+    if (!(WAIT_KEY in metadata)) return
+    const stored = stored_wait_schema.safeParse(metadata[WAIT_KEY])
+    if (!stored.success) {
+      void write(id, null)
+      return
+    }
+    attempts.set(id, stored.data.attempts)
+    waits.set(id, {
+      resume_at: Date.parse(stored.data.resume_at),
+      since: Date.parse(stored.data.since),
+      attempts: stored.data.attempts,
+      closed_at: null,
+      busy: false,
+    })
   }
 
   async function check(api: PaseoApi, id: string, wait: Wait): Promise<void> {
