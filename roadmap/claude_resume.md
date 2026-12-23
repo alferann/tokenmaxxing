@@ -33,12 +33,17 @@
 - **Quota reconnu = trois conditions** : `agent.provider` vaut `claude`, `error.code` vaut `rate_limit` (posé par le daemon) et le texte est celui d'une limite d'usage (« hit your … limit »). Le code seul couvre aussi un simple 429 passager, le texte seul ressemble à celui de Codex.
 - **L'objet `paseo`** : `PluginServerContext` n'en donne pas au chargement, seuls les hooks en reçoivent un ; c'est le même pendant toute la vie du plugin, on garde donc le premier. Aucun hook ne part de lui-même au démarrage du daemon : pour relancer après un redémarrage, le plugin ouvre une connexion au daemon local avec `createPaseoClient` (`@getpaseo/client`, API publique, passé en `dependencies`), à l'adresse `listen` de `$PASEO_HOME/paseo.pid` (`~/.paseo` par défaut), relue à chaque essai, un essai par contrôle de l'horloge, 10 au plus. Dès qu'un hook donne son `paseo`, il remplace cette connexion, qui est fermée.
 - **Avant d'envoyer, l'agent doit être au repos** : `send` interrompt un tour en cours et efface les permissions en attente. Donc rien n'est envoyé à un agent introuvable, archivé, en cours (`running`, `initializing`) ou qui attend une permission ; son attente tombe.
-- **Fermeture** : le daemon ferme tous ses agents quand il s'arrête et les montre `closed` au retour. Une attente ne tombe donc sur `agent.close.after` que si, au moins 30 s plus tard, le plugin tourne toujours et l'agent est toujours `closed`. `agent.archive.after` l'efface tout de suite.
+- **Fermeture** : le daemon ferme tous ses agents quand il s'arrête et les montre `closed` au retour. Une attente ne tombe donc sur `agent.close.after` que si, au moins 30 s plus tard, le plugin tourne toujours et l'agent est toujours `closed`. `agent.archive.after` l'efface tout de suite. **Corrigé à la construction** : Paseo ferme lui-même tout agent inactif depuis 60 min (`idleRuntimeCleanup`, actif par défaut), sans que le hook dise pourquoi ; appliquée telle quelle, la règle faisait perdre toute attente de plus d'une heure. Elle ne vaut donc que pour une fermeture dans les 55 min qui suivent la coupure, qui ne peut pas venir de ce ménage. Au-delà, l'attente reste : un agent fermé (sans être archivé ni supprimé) plus de 55 min après la coupure est relancé au reset.
 - **Les agents d'arrière-plan (`background`) ne sont pas relancés** : ce sont des aides cachées des listes, personne ne verrait la dépense. Les sous-agents visibles le sont.
 - **Métadonnée `tokenmaxxing.wait`** : `{ resume_at, since, attempts }`, dates ISO, relue avec un schéma zod ; une valeur illisible est ignorée et effacée. Ni message d'erreur, ni compte. En mémoire, une table des attentes fait foi ; les écritures d'un même agent se suivent dans l'ordre.
 - **Sécurité, ce qui est protégé** : le plugin n'envoie que le texte fixe « continue », jamais un texte lu dans une session ; le message d'erreur ne sert qu'à reconnaître la limite et lire une heure. Il ne relance que les agents de ce daemon, dont le dernier tour a échoué sur un quota reconnu. Il ne change ni mode, ni permissions, ni options.
 - **Sécurité, la connexion locale** : elle ne vise que l'adresse de ce daemon, écrite par lui dans le dossier de l'utilisateur, et n'utilise aucun mot de passe. Un daemon protégé par mot de passe la refuse : les relances d'après redémarrage attendent alors le premier hook, et le journal le dit.
 - **Sécurité, ce qui ne l'est pas** : le plugin tourne sans sandbox dans le daemon, avec les droits d'Alan, et relance aussi les sessions en mode sans permissions, qui reprennent leur travail sans personne pour regarder. Qui peut écrire le message d'erreur d'un agent (un provider compromis) peut au plus déclencher un « continue » à une heure choisie.
+- **Attente relue après un redémarrage** : le provider et l'arrière-plan sont revérifiés avant l'envoi, une métadonnée seule ne suffit pas à relancer un agent Codex ou caché.
+- **Agent illisible au moment de relancer** (connexion perdue) : rien n'est envoyé, nouvel essai au contrôle suivant, 30 s plus tard, sans entamer le compteur ; seul un envoi refusé attend 30 min.
+- **Connexion locale sans reconnexion automatique** : avec elle, `connect()` du SDK n'échoue jamais et les 10 essais ne se compteraient pas. Le contrôle de l'horloge rouvre une connexion perdue. Elle n'est fermée qu'une fois ses envois finis quand un hook la remplace. Un daemon qui écoute sur un socket Unix n'est pas joignable ainsi : on attend le premier hook.
+- **Date du message à plus de 32 jours** : c'est une date déjà passée (le message ne donne pas l'année), donc aucune heure trouvée.
+- **Le journal ne recopie jamais une erreur de Paseo ou de Claude** : l'agent, l'heure et une phrase fixe. Seule exception, la raison d'un échec de la connexion locale.
 
 ## Cas limites
 
@@ -58,3 +63,11 @@
 - Un écran dans Paseo (liste des sessions en attente, « relancer maintenant ») : proposé au cadrage, non retenu pour la V1.
 - Un plafond de relances par jour : proposé au cadrage, non retenu.
 - La reprise dès qu'on achète de l'extra usage avant le reset : proposée au cadrage, non retenue.
+
+## Repères dans le code
+
+- `server/quota.ts` : reconnaître la limite (`quota_message`) et trouver le reset, par l'usage (`reset_from_usage`) ou le texte (`reset_from_text`). Fonctions pures.
+- `server/waits.ts` : la table des attentes, les métadonnées, le contrôle de l'horloge, l'envoi de « continue » ; toutes les durées sont en tête du fichier, les raisons de ne pas relancer dans `find_obstacle`.
+- `server/local_daemon.ts` : la connexion au daemon local après un redémarrage.
+- `server/contribute.ts` : les quatre hooks et le nettoyage.
+- `server/fake_paseo.ts` : le faux daemon des tests ; `server/*.test.ts` à côté de chaque fichier, l'horloge simulée par `node:test`.
