@@ -1,0 +1,63 @@
+project = "tokenmaxxing"
+summary = "Un plugin Paseo qui relance les sessions coupées par un quota dès que le crédit revient."
+
+[[area]]
+id = "relance"
+title = "Relance"
+summary = "Repérer les sessions coupées par le quota et les faire repartir."
+
+[[area]]
+id = "providers"
+title = "Providers"
+summary = "Chaque agent de Paseo, avec sa façon de dire qu'il n'a plus de crédit."
+
+[[area]]
+id = "suivi"
+title = "Suivi"
+summary = "Savoir ce qui a été relancé, et où le plugin tourne."
+
+[[feature]]
+id = "claude_resume"
+title = "Relance des sessions Claude Code"
+area = "relance"
+status = "planned"
+goal = "Une session Claude Code coupée par le quota reçoit « continue » toute seule dès le reset."
+
+[[feature]]
+id = "opt_out"
+title = "Ne pas relancer cet agent"
+area = "relance"
+status = "idea"
+goal = "Marquer un agent pour que le plugin ne le relance jamais."
+parent = "claude_resume"
+
+[[feature]]
+id = "codex_resume"
+title = "Relance des sessions Codex"
+area = "providers"
+status = "idea"
+goal = "Une session Codex coupée par son quota repart toute seule, comme Claude."
+parent = "claude_resume"
+
+[[feature]]
+id = "antigravity_resume"
+title = "Relance des sessions Antigravity"
+area = "providers"
+status = "idea"
+goal = "Une session Antigravity coupée par son quota repart, son reset sondé quand il n'est pas donné."
+parent = "claude_resume"
+
+[[feature]]
+id = "resume_notification"
+title = "Notification des relances"
+area = "suivi"
+status = "idea"
+goal = "Une notification Paseo, téléphone compris, dit combien de sessions viennent d'être relancées."
+parent = "claude_resume"
+
+[[feature]]
+id = "vps_install"
+title = "Installation sur le VPS"
+area = "suivi"
+status = "idea"
+goal = "Le plugin est publié sur GitHub et installé sur le VPS avec paseo plugin install."

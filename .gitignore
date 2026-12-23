@@ -1,0 +1,7 @@
+node_modules/
+.env
+.env.*
+*.key
+*.pem
+security_findings.md
+.claude/settings.local.json
