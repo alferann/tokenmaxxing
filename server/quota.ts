@@ -10,7 +10,9 @@ const JUST_PASSED_MS = 2 * HOUR_MS
 // No Claude limit lasts longer than a month: a date further away is one that already passed
 const FURTHEST_RESET_MS = 32 * DAY_MS
 
-const LIMIT_TEXT = /\bhit your\b[^·\n]{0,60}\blimit\b/i
+// Any window of usage, the ones of a model too ("your Opus limit"), but neither a passing rate
+// limit nor a spend cap, which no reset lifts soon
+const LIMIT_TEXT = /\bhit your\b(?![^·\n]*\b(?:rate|requests?|spend)\b)[^·\n]{0,60}\blimit\b/i
 const RESET_TEXT =
   /\bresets (?:([a-z]{3})[a-z]* (\d{1,2})(?:,? at|,)? )?(1[0-2]|0?[1-9])(?::([0-5]\d))? ?([ap])m \(([\w+/-]+)\)/i
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']

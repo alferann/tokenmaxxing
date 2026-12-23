@@ -46,6 +46,17 @@ test('a quota needs the Claude provider, the rate_limit code and the text of a l
   assert.equal(quota_message(completed), null)
 })
 
+test('neither a passing rate limit nor a spend cap is a usage limit, even with the same wording', () => {
+  for (const limit of ['rate limit', 'requests per minute limit', 'monthly spend limit']) {
+    const message = `You've hit your ${limit} · retry later`
+    assert.equal(quota_message(turn(message, 'rate_limit')), null, message)
+  }
+  for (const limit of ['limit', 'session limit', 'weekly limit', 'Opus limit', 'usage limit']) {
+    const message = `You've hit your ${limit} · resets 3pm (UTC)`
+    assert.equal(quota_message(turn(message, 'rate_limit')), message)
+  }
+})
+
 test('the text gives a time of today, or of tomorrow once midnight is passed', () => {
   assert.equal(read('12:50pm (UTC)'), '2026-10-14T12:50:00.000Z')
   assert.equal(read('3pm (Europe/Paris)'), '2026-10-14T13:00:00.000Z')
