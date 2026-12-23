@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "description": "Paseo plugin that resumes the sessions stopped by a quota as soon as credit is back",
+  "license": "CC-BY-NC-4.0",
   "engines": {
     "node": ">=24"
   },
