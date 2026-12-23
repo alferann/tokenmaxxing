@@ -74,4 +74,5 @@
 
 ## Relectures
 
-- relay 2, codex/gpt-6.3-astra high: started
+- relay 2, codex/gpt-6.3-astra high: 4 changes, 2 kept (une fermeture juste après un redémarrage, les limites passagères et les plafonds de dépense écartés ; annulés : la borne de 55 min portée à 60, qui pouvait perdre une attente, et les erreurs de connexion masquées)
+- relay 3, agy/gemini-4-neon high: started
