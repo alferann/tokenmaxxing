@@ -71,3 +71,7 @@
 - `server/local_daemon.ts` : la connexion au daemon local après un redémarrage.
 - `server/contribute.ts` : les quatre hooks et le nettoyage.
 - `server/fake_paseo.ts` : le faux daemon des tests ; `server/*.test.ts` à côté de chaque fichier, l'horloge simulée par `node:test`.
+
+## Relectures
+
+- relay 2, codex/gpt-6.3-astra high: started
