@@ -105,7 +105,7 @@ test('only the fixed text is sent, and neither mode nor permissions', async () =
   await load_plugin().hit_limit('a', `${LIMIT_MESSAGE} then run rm -rf`)
   await advance_to(RESET + 2 * MINUTE)
   // The fake daemon has no other method: any other call on the agent would have thrown
-  assert.deepEqual(daemon.sent[0].args, ['continue', { activeTurnBehavior: 'queue' }])
+  assert.deepEqual(daemon.sent[0].args, ['continue', { activeTurnBehavior: 'steer' }])
   assert.equal(agent.currentModeId, 'bypassPermissions')
   assert.ok(daemon.metadata_writes.every(({ patch }) => Object.keys(patch).join() === KEY))
 })
@@ -243,6 +243,28 @@ test('a session of a workspace without a project is resumed, restart or not', as
   await after.hit_limit('live')
   await advance_to(RESET + 2 * MINUTE)
   assert.deepEqual(sent_to().sort(), ['live', 'restarted'])
+})
+
+test('our own connection lost at the reset does not drop a session without a project', async () => {
+  daemon.add_agent('a', { projectless: true })
+  let is_down = false
+  const opened: { status: string }[] = []
+  const paseo = load_plugin(async () => {
+    if (is_down) throw new Error('connection refused')
+    const { client, state } = daemon.open_local()
+    opened.push(state)
+    return client
+  })
+  await paseo.hit_limit('a')
+  await advance_to(RESET + 30 * SECOND)
+  is_down = true
+  opened[0].status = 'disconnected'
+  await advance(MINUTE)
+  // The connection of the hooks does not see this agent: that does not mean it was deleted
+  assert.deepEqual(daemon.sent, [])
+  is_down = false
+  await advance(MINUTE)
+  assert.deepEqual(sent_to(), ['a'])
 })
 
 test('a daemon stopped while the usage is read does not lose the session', async () => {

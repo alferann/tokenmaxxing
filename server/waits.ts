@@ -253,6 +253,8 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
         warn_once(`Agent ${id}: cannot be read, trying again at every check`)
         return
       }
+      // Until ours is given up, the connection of the hooks proves nothing: it hides some agents
+      if (!agent && api !== local && connections < MAX_CONNECTIONS) return
       // Resumed or closed while it was read
       if (stopped || waits.get(id) !== wait || wait.closed_at !== closed_at) return
       const obstacle = find_obstacle(agent, wait)
@@ -278,8 +280,9 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
   ): Promise<void> {
     try {
       // Fixed text, and nothing that changes the session: it keeps its mode and its permissions.
-      // Queued, because someone may have written since it was read: the default would cut their turn
-      await handle.send('continue', { activeTurnBehavior: 'queue' })
+      // Someone may have written since it was read: "steer" joins their turn, the default cuts it.
+      // "queue" would hide a refused start, and send the message days later
+      await handle.send('continue', { activeTurnBehavior: 'steer' })
       console.log(`Agent ${id}: resumed`)
       if (waits.get(id) === wait) {
         waits.delete(id)
