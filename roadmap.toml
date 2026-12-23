@@ -20,7 +20,7 @@ summary = "Savoir ce qui a été relancé, et où le plugin tourne."
 id = "claude_resume"
 title = "Relance des sessions Claude Code"
 area = "relance"
-status = "planned"
+status = "active"
 goal = "Une session Claude Code coupée par le quota reçoit « continue » toute seule dès le reset."
 
 [[feature]]
