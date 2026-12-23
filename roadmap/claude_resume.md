@@ -42,7 +42,8 @@
 - **Attente relue après un redémarrage** : le provider et l'arrière-plan sont revérifiés avant l'envoi, une métadonnée seule ne suffit pas à relancer un agent Codex ou caché.
 - **Agent illisible au moment de relancer** (connexion perdue) : rien n'est envoyé, nouvel essai au contrôle suivant, 30 s plus tard, sans entamer le compteur ; seul un envoi refusé attend 30 min.
 - **Connexion locale sans reconnexion automatique** : avec elle, `connect()` du SDK n'échoue jamais et les 10 essais ne se compteraient pas. Le contrôle de l'horloge rouvre une connexion perdue.  Un daemon qui écoute sur un socket Unix n'est pas joignable ainsi : on attend le premier hook.
-- **« continue » est envoyé en file (`activeTurnBehavior: "queue"`)** : si Alan écrit pendant que Paseo rouvre l'agent, son tour n'est pas coupé ; au pire « continue » passe après.
+- **« continue » est envoyé avec `activeTurnBehavior: "steer"`** : si Alan écrit pendant que Paseo rouvre l'agent, son tour n'est pas coupé, « continue » le rejoint. Écarté : `queue`, où Paseo répond « accepté » avant de lancer le tour ; un démarrage refusé resterait alors en file et partirait des jours plus tard.
+- **Agent introuvable par la connexion des hooks** : pas une preuve, elle cache les espaces sans projet. Tant que la nôtre n'est pas abandonnée (10 essais), on relit au contrôle suivant.
 - **L'heure du texte est rangée tout de suite**, puis corrigée par l'usage : un daemon arrêté pendant la lecture de l'usage ne perd pas la session.
 - **Limites passagères et plafonds de dépense** (« rate », « requests », « spend ») : pas relancés, aucun reset proche ne les lève. Celles d'un modèle (« your Opus limit ») le sont. Seuls les 500 premiers caractères du message sont lus.
 - **Date du message à plus de 32 jours** : c'est une date déjà passée (le message ne donne pas l'année), donc aucune heure trouvée.
@@ -80,3 +81,4 @@
 - relay 2, codex/gpt-6.3-astra high: 4 changes, 2 kept (une fermeture juste après un redémarrage, les limites passagères et les plafonds de dépense écartés ; annulés : la borne de 55 min portée à 60, qui pouvait perdre une attente, et les erreurs de connexion masquées)
 - relay 3, agy/gemini-4-neon high left out (aucune réponse : Antigravity refuse les commandes quand personne ne peut les accepter)
 - security, claude-opus-5-6: 3 reported, 3 true
+- security, claude-opus-5-6, deuxième lecture: 2 reported, 2 true
