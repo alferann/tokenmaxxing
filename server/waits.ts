@@ -105,6 +105,12 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
     if (waits.delete(agent.id) || WAIT_KEY in agent.metadata) await write(agent.id, null)
   }
 
+  /** A turn failed for another reason than the quota. */
+  async function failed(agent: HookAgent): Promise<void> {
+    // The start of a turn removes the wait: still there, this one never started (Paseo refused it)
+    if (!waits.has(agent.id)) await reset_attempts(agent)
+  }
+
   /** A turn ended without the quota: the count of attempts starts over. */
   async function reset_attempts(agent: HookAgent): Promise<void> {
     attempts.delete(agent.id)
@@ -319,7 +325,7 @@ export function create_waits(open_local: () => Promise<PaseoClient>) {
     console.warn(text)
   }
 
-  return { start, stop, use, add, remove, reset_attempts, closed }
+  return { start, stop, use, add, remove, failed, reset_attempts, closed }
 }
 
 /** When to send "continue"; everything that could loop quickly shares the same count. */

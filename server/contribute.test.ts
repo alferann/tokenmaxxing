@@ -648,6 +648,27 @@ test('a message refused by Paseo is sent again every 30 minutes, 12 times at mos
   assert.equal(stored_wait('a'), undefined)
 })
 
+for (const order of ['before', 'after']) {
+  test(`a turn Paseo could not start is tried again, the failed turn told ${order} the refusal`, async () => {
+    daemon.add_agent('a')
+    const paseo = load_plugin()
+    await paseo.hit_limit('a')
+    // What Paseo 0.22.4 does when a turn cannot start: a failed turn for the hooks, and the refusal
+    const error = { message: 'Claude session is closed' }
+    daemon.on_send = async (id) => {
+      daemon.on_send = () => {}
+      if (order === 'before') paseo.end_turn(id, { kind: 'failed', error })
+      else setImmediate(() => setImmediate(() => paseo.end_turn(id, { kind: 'failed', error })))
+      if (order === 'before') await settle()
+      throw new Error(error.message)
+    }
+    await advance_to(RESET + 2 * MINUTE)
+    assert.equal(daemon.sent.length, 1)
+    await advance(31 * MINUTE)
+    assert.equal(daemon.sent.length, 2)
+  })
+}
+
 test('an agent that cannot be read is tried again at the next check', async () => {
   daemon.add_agent('a')
   await load_plugin().hit_limit('a')

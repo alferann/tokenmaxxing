@@ -20,6 +20,7 @@ export function contribute(
       const message = quota_message(turn)
       // A background agent is hidden from the lists: nobody would see it spend
       if (message && !turn.agent.background) await waits.add(turn.agent, message)
+      else if (turn.outcome.kind === 'failed') await waits.failed(turn.agent)
       else await waits.reset_attempts(turn.agent)
     }),
     server.addHook('agent.archive.after', async ({ agent }, { paseo }) => {
