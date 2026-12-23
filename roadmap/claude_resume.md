@@ -30,6 +30,7 @@
 - **Aucune heure trouvée : réessayer toutes les 30 min, au plus 12 fois** (accepté au lancement). Le même compteur sert à un envoi refusé par Paseo et à un reset annoncé à moins de 30 min : rien ne peut boucler vite. Il repart de zéro quand un tour se termine autrement que par le quota, ou quand le reset est à plus de 30 min.
 - **Alan a relancé lui-même : `agent.turn.before` efface l'attente** (accepté au lancement). En plus, juste avant l'envoi, on relit l'agent : `lastUserMessageAt` plus récent que l'attente et l'attente tombe, ce qui couvre une relance faite pendant que le plugin ne tournait pas.
 - **Essai réel sur le PC, avec l'accord d'Alan** (accepté au lancement). Avant cela, essai sur un daemon Paseo isolé (son propre `PASEO_HOME`, un autre port), jamais sur le vrai.
+- **Essayé pour de vrai** le 2026-12-23 : daemon Paseo 0.22.4 isolé, vrai Claude Code, fausse API au quota épuisé. Reprise 11 à 68 s après le reset, avec et sans redémarrage du daemon, avec et sans projet, modes conservés, session archivée laissée tranquille. Le dernier correctif (démarrage refusé) n'est prouvé que par les tests.
 - **Quota reconnu = trois conditions** : `agent.provider` vaut `claude`, `error.code` vaut `rate_limit` (posé par le daemon) et le texte est celui d'une limite d'usage (« hit your … limit »). Le code seul couvre aussi un simple 429 passager, le texte seul ressemble à celui de Codex.
 - **L'objet `paseo`** : `PluginServerContext` n'en donne pas au chargement, seuls les hooks en reçoivent un ; c'est le même pendant toute la vie du plugin, on garde donc le premier. Aucun hook ne part de lui-même au démarrage du daemon : pour relancer après un redémarrage, le plugin ouvre une connexion au daemon local avec `createPaseoClient` (`@getpaseo/client`, API publique, passé en `dependencies`), à l'adresse `listen` de `$PASEO_HOME/paseo.pid` (`~/.paseo` par défaut), relue à chaque essai, un essai par contrôle de l'horloge, 10 au plus. **Corrigé à la livraison** : cette connexion sert en premier, tout le temps, et celle des hooks seulement si le daemon la refuse. La connexion des hooks ne voit pas les agents d'un espace sans projet (Paseo les cache à qui n'annonce pas `projectless_workspaces`), qui n'étaient donc jamais relancés.
 - **Avant d'envoyer, l'agent doit être au repos** : `send` interrompt un tour en cours et efface les permissions en attente. Donc rien n'est envoyé à un agent introuvable, archivé, en cours (`running`, `initializing`) ou qui attend une permission ; son attente tombe.
@@ -59,6 +60,11 @@
 - La session est relancée mais le crédit n'est pas encore là (horloge, marge) : elle retombe en échec, une nouvelle attente est notée, sans boucle.
 - Un agent supprimé entre-temps : son attente disparaît avec lui, rien n'est envoyé.
 
+## À décider
+
+- Comment le code arrive sur le PC : le dépôt n'a pas de remote. Recommandé : un dépôt GitHub privé, y pousser `dev` et `feature/claude_resume`, puis sur le PC `git clone`, `npm install --omit=dev`, `paseo plugin install <dossier>`. C'est la dernière ligne de « Terminée quand », et la feature n'est fusionnée qu'ensuite.
+- Une session fermée à la main plus de 55 min après la coupure est relancée quand même : Paseo ne distingue pas cette fermeture de son propre ménage. Recommandé : l'accepter, archiver la session suffit à l'exclure.
+
 ## Hors périmètre
 
 - Codex et Antigravity : `codex_resume`, `antigravity_resume`.
@@ -84,3 +90,4 @@
 - security, claude-opus-5-6: 3 reported, 3 true
 - security, claude-opus-5-6, deuxième lecture: 2 reported, 2 true
 - security, claude-opus-5-6, troisième lecture: 2 reported, 2 true
+- security, claude-opus-5-6, quatrième lecture: 0 reported, 0 true
