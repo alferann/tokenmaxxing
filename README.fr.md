@@ -58,7 +58,7 @@ npm install
 npm test
 ```
 
-Le projet suit [Azimut](https://github.com/alferann/azimut) : ce qui est prévu est dans [`roadmap.toml`](roadmap.toml), et pourquoi il marche ainsi dans [`roadmap/claude_resume.md`](roadmap/claude_resume.md).
+Le projet suit [Azimut](https://github.com/alferann/azimut).
 
 ## Licence
 
