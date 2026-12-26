@@ -5,3 +5,8 @@ node_modules/
 *.pem
 security_findings.md
 .claude/settings.local.json
+
+# Azimut: the roadmap stays on this machine, never in git
+/roadmap.toml
+/roadmap/
+/azimut.toml

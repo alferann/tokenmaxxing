@@ -1,2 +1,0 @@
-models = { build = "session high", test = "session high", review = "codex high" }
-relay = ["codex/gpt-6.3-astra high", "agy/gemini-4-neon high"]
